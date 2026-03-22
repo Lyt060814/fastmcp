@@ -1,5 +1,6 @@
 """Request director using openapi-core for stateless HTTP request building."""
 
+import json
 from typing import Any
 from urllib.parse import quote, urljoin
 
@@ -53,7 +54,14 @@ class RequestDirector:
         # Step 2: Build base URL with path parameters
         url = self._build_url(route.path, path_params, base_url)
 
-        # Step 3: Prepare request data
+        # Step 3: Prepare request data — JSON-serialize complex query values
+        # httpx uses str() on query parameter values, which produces Python repr
+        # for dicts/lists (e.g. "{'key': True}" instead of '{"key": true}').
+        # Serialize complex types as JSON strings so the server receives valid JSON.
+        for key, value in query_params.items():
+            if isinstance(value, dict | list):
+                query_params[key] = json.dumps(value)
+
         method: str = route.method.upper()
         params = query_params if query_params else None
         headers = header_params if header_params else None

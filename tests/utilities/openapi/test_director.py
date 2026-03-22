@@ -1,6 +1,6 @@
 """Unit tests for RequestDirector."""
 
-from urllib.parse import unquote
+from urllib.parse import unquote, unquote_plus
 
 import pytest
 from jsonschema_path import SchemaPath
@@ -589,3 +589,111 @@ class TestPathTraversalPrevention:
         # Verify traversal didn't escape the users/ prefix
         assert decoded.startswith("https://api.example.com/api/v1/users/")
         assert url.startswith("https://api.example.com/api/v1/users/")
+
+
+class TestQueryParameterJsonSerialization:
+    """Test that complex query parameter values are JSON-serialized, not Python repr'd.
+
+    See https://github.com/PrefectHQ/fastmcp/issues/2857
+    """
+
+    @pytest.fixture
+    def director(self, basic_openapi_30_spec):
+        spec = SchemaPath.from_dict(basic_openapi_30_spec)
+        return RequestDirector(spec)
+
+    @pytest.fixture
+    def basic_openapi_30_spec(self):
+        return {
+            "openapi": "3.0.0",
+            "info": {"title": "Test", "version": "1.0.0"},
+            "paths": {},
+        }
+
+    @pytest.fixture
+    def route_with_object_query_param(self):
+        return HTTPRoute(
+            path="/test",
+            method="GET",
+            operation_id="test_endpoint",
+            parameters=[
+                ParameterInfo(
+                    name="data",
+                    location="query",
+                    required=True,
+                    schema={"type": "object", "properties": {"myAttribute": {"type": "boolean"}}},
+                )
+            ],
+            flat_param_schema={
+                "type": "object",
+                "properties": {
+                    "data": {"type": "object", "properties": {"myAttribute": {"type": "boolean"}}}
+                },
+                "required": ["data"],
+            },
+            parameter_map={"data": {"location": "query", "openapi_name": "data"}},
+        )
+
+    def test_dict_query_param_uses_json_not_python_repr(
+        self, director, route_with_object_query_param
+    ):
+        """Dict query params must be JSON-serialized (double quotes, lowercase booleans)."""
+        import json
+
+        request = director.build(
+            route_with_object_query_param,
+            {"data": {"myAttribute": True}},
+            "https://api.example.com",
+        )
+        url = unquote_plus(str(request.url))
+        # Must contain valid JSON (double quotes, lowercase true)
+        assert '"myAttribute"' in url
+        assert "true" in url
+        # Must NOT use Python repr (single quotes, uppercase True)
+        assert "{'myAttribute': True}" not in url
+        # Extract the query param value and verify it's valid JSON
+        query_value = url.split("data=")[1]
+        parsed = json.loads(query_value)
+        assert parsed == {"myAttribute": True}
+
+    def test_list_query_param_uses_json(
+        self, director, route_with_object_query_param
+    ):
+        """List query params must be JSON-serialized."""
+        import json
+
+        request = director.build(
+            route_with_object_query_param,
+            {"data": [1, "two", True]},
+            "https://api.example.com",
+        )
+        url = unquote_plus(str(request.url))
+        query_value = url.split("data=")[1]
+        parsed = json.loads(query_value)
+        assert parsed == [1, "two", True]
+
+    def test_string_query_param_unchanged(self, director):
+        """Simple string query params should not be altered."""
+        route = HTTPRoute(
+            path="/search",
+            method="GET",
+            operation_id="search",
+            parameters=[
+                ParameterInfo(
+                    name="q",
+                    location="query",
+                    required=True,
+                    schema={"type": "string"},
+                )
+            ],
+            flat_param_schema={
+                "type": "object",
+                "properties": {"q": {"type": "string"}},
+                "required": ["q"],
+            },
+            parameter_map={"q": {"location": "query", "openapi_name": "q"}},
+        )
+        request = director.build(route, {"q": "hello world"}, "https://api.example.com")
+        url = str(request.url)
+        # httpx encodes spaces as + in query params
+        assert "q=hello" in url

@@ -1,0 +1,15 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "/Users/yitongli/Repos/openclaw/fastmcp/logs/.de5d821c1e20729271bff8ce298e0307d9d2486e-audit.json",
+    "files": [
+        {
+            "date": 1774206267579,
+            "name": "/Users/yitongli/Repos/openclaw/fastmcp/logs/mcp-puppeteer-2026-03-23.log",
+            "hash": "82281cd57ebd75fe3f728b64b68125c262072a0a12d54f5243a9f6934c6c3203"
+        }
+    ],
+    "hashType": "sha256"
+}
